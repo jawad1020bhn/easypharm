@@ -90,3 +90,52 @@ Table and RPC names found in the object pool: `chifa_patients`, `chifa_dossiers`
 ### Limits
 - blutter output is assembly with Dart calls annotated, not clean Dart source. The function names, signatures, endpoints, and object-pool strings are reliable. Control flow inside functions needs reading the assembly or a manual rewrite.
 - Some names are obfuscated or stripped in the Dart snapshot; those show up as `_`, `[closure]`, or anonymous entries.
+
+---
+
+## Deep-dive on high-risk flows (round 2)
+
+Method: `reverse-engineering/tools/outline.py` turns each blutter function into an ordered list of calls, strings and branches. Outlines for ten functions are in `deep-dive/outlines.md`. Every claim below is from those outlines, the app's assembly, or a string table. Items marked **hypothesis** need the backend to confirm.
+
+### 1. Payments (`features/payment`)
+Verified in code:
+- `createCheckout` POSTs `{"pharmacy_id": …}` to `service-payment…/api/payment/create-checkout`. Request headers are only `Content-Type` and `Accept`. **No auth header is sent.**
+- `checkStatus` GETs `service-payment…/api/payment/status/<checkout_id>` with only `Accept`. **No auth header is sent.**
+- `verifyPayment` decides `isPaid` from the `status == "paid"` field in that response. If paid, it fires the `Subscribe` Meta event with `checkout_id`, `amount`, `pack: "ELIXIR PRO"`, `user_id`, `pharmacy_id`, `user_email` and `user_fullname`.
+- The app does not write subscription state itself. Activation must happen on the server.
+
+Risks to check:
+1. **Hypothesis (high):** if the payment service doesn't authenticate these routes, anyone who knows a `pharmacy_id` can create checkouts for it, and anyone who knows a `checkout_id` can read its status. Check the server requires a valid user token and checks ownership of the pharmacy and checkout.
+2. **Verified (privacy):** user email and full name are sent to the Meta (Facebook) analytics event on every successful payment. Confirm this is disclosed and intended.
+
+### 2. Pharmacy membership and join requests (`features/adhesion`, `redesign/screens/members`)
+Verified RPCs the client calls: `join_request_create` (with `p_code`), `join_requests_list`, `join_request_mine`, `join_request_cancel`, `join_request_decide` (with `p_request`, `p_accept`, `p_rights`), `ownership_take` (with `p_code`), and `account_state`.
+- `_decide` (join request screen) builds the rights set with `rightsToSave` and calls `joinRequestDecide`. **The client performs no role check before the call.** Only the UI decides who sees the button.
+
+Risks to check:
+1. **Hypothesis (high):** `join_request_decide` and `ownership_take` must enforce on the server that the caller is the pharmacy owner (for decide) and holds a valid pairing code (for take). If the RPC only trusts the client, any authenticated user can approve their own join request with full rights.
+2. **Hypothesis (medium):** the `p_rights` value is client-supplied. The server must cap it to what the approver is allowed to grant.
+
+### 3. Local storage
+Verified:
+- `saveCurrentUser` stores the user model as JSON in SharedPreferences under `current_user`. Fields: `id`, `email`, `full_name`, `phone_number`, `role`, `permissions`, `pharmacy_id`. **No tokens.**
+- The Chifa cache is the only data written with `FlutterSecureStorage` (encrypted).
+- Usage analytics queue (`usage_queue_v1`): timestamps, session ID, event names, app and device info. **No tokens or identity.**
+- Notification receipt queue (`notif_receipt_queue`): events and device health. The FCM token and the JWT are read and attached only at send time. **No tokens stored in the queue.**
+
+Risk:
+1. **Verified (medium):** the Supabase session is held by `supabase_flutter`'s default storage, not secure storage. On Android that means plaintext SharedPreferences, which can be read on rooted devices or from device backups. Confirm the backup rules exclude this data, or move the session to encrypted storage.
+
+### 4. Pairing and sync agent
+`claim_pairing_code` and `ownership_take` use short codes entered by the user. Codes are normalised client-side (`cleanCode`). Check the server enforces code expiry, single use, and rate limiting, since the app has no client-side rate limit.
+
+### 5. Other endpoints
+- `controlino…/api/notifications/receipt` sends the FCM token with a `Bearer` JWT. This is sent over HTTPS.
+- `Supabase.initialize` runs in `splash_page.dart`. Public configuration only (URL and anon key), as expected.
+
+### What this means for you
+Top items to verify on the backend, in order:
+1. `service-payment` routes: authentication and ownership checks on create-checkout and status.
+2. `join_request_decide` and `ownership_take` RPCs: owner-only and single-use enforcement.
+3. RLS on `chifa_*`, `join_requests`, `agent_bindings`.
+4. Supabase session storage on Android (backup rules and encryption).
