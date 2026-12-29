@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Wrapper for the REA CLI vendored as the `rea/` submodule.
+# REA requires Node.js 24.24.0 (see rea/.nvmrc); this prefers that runtime when
+# REA_NODE points to it, and otherwise uses `node` from PATH.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+NODE_BIN="${REA_NODE:-node}"
+exec "$NODE_BIN" "$ROOT/rea/scripts/rea.mjs" "$@"
