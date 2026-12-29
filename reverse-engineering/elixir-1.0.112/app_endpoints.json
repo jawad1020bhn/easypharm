@@ -1,0 +1,111 @@
+{
+ "https://domain-service.elixir-dz.com": [
+  "elixir/chifa/api/chifa_transport.dart::factory _ HttpChifaTransport.parDefaut(/* No info */)"
+ ],
+ "https://facture-service.elixir-dz.com/api/v2/invoices/tasks": [
+  "elixir/core/constants/constants.dart::static String kTaskStatusUrl()"
+ ],
+ "wss://facture-service.elixir-dz.com/api/v2/invoices/ws": [
+  "elixir/core/constants/constants.dart::static String kTrackProgressWebsocketUrl()"
+ ],
+ "https://facture-service.elixir-dz.com/api/v2/invoices/upload": [
+  "elixir/core/constants/constants.dart::static String kUploadUrl()"
+ ],
+ "https://facture-service.elixir-dz.com/api/v1/bonus": [
+  "elixir/core/network/bonus_api.dart::static String _base()"
+ ],
+ "https://controlino.elixir-dz.com/api/updates/mobile/checker": [
+  "elixir/core/services/app_update_service.dart::static _ checkAtEntrance(/* No info */) async"
+ ],
+ "https://api-retail.elixir-dz.com/storage/v1/object/public/app-media/guides": [
+  "elixir/core/services/medias_guides.dart::_ _lire(/* No info */) async"
+ ],
+ "https://llm-service.elixir-dz.com/usage": [
+  "elixir/features/ai-assistant/data/ai_api.dart::static _ monthlyUsage(/* No info */) async"
+ ],
+ "https://llm-service.elixir-dz.com/transcribe": [
+  "elixir/features/ai-assistant/data/ai_api.dart::static _ transcribeRequest(/* No info */) async"
+ ],
+ "https://llm-service.elixir-dz.com/chat": [
+  "elixir/features/ai-assistant/data/ai_sse_client.dart::_ send(/* No info */)"
+ ],
+ "https://controlino.elixir-dz.com/api/meta/registration-context": [
+  "elixir/features/auth/presentation/controllers/auth_controllerr.dart::[closure] Future<Response> <anonymous closure>(dynamic, Map<String, dynamic>)"
+ ],
+ "https://wa.me/213542329365": [
+  "elixir/features/auth/presentation/widgets/gate_widgets/subscription_expired_widget.dart::[closure] Future<void> <anonymous closure>(dynamic) async"
+ ],
+ "https://wa.me/": [
+  "elixir/features/notifications/presentation/pages/notifications_page.dart::_ _launchPhone(/* No info */) async",
+  "elixir/redesign/chifa_tools/chifa_tools_kit.dart::static _ whatsappPhone(/* No info */)",
+  "elixir/redesign/rd_shared.dart::static _ openWhatsApp(/* No info */) async",
+  "elixir/redesign/screens/bonus/ug_send.dart::static _ ugWaUri(/* No info */)",
+  "elixir/redesign/screens/easypharm_bouton_screen.dart::static _ whatsApp(/* No info */) async",
+  "elixir/shared/widgets/support_contact.dart::static _ openWhatsApp(/* No info */) async",
+  "elixir/tutorials/tuto_help.dart::[closure] static Future<void> <anonymous closure>(dynamic) async"
+ ],
+ "https://service-payment.elixir-dz.com/api/payment": [
+  "elixir/features/payment/data/payment_service.dart::static _ checkStatus(/* No info */) async"
+ ],
+ "https://service-payment.elixir-dz.com/api/payment/create-checkout": [
+  "elixir/features/payment/data/payment_service.dart::static _ createCheckout(/* No info */) async"
+ ],
+ "https://controlino.elixir-dz.com/api/leads": [
+  "elixir/features/sync-agent/presentation/pages/sync_agent_page.dart::_ _requestHumanHelp(/* No info */) async"
+ ],
+ "https://wa.me/213542329365\\": [
+  "elixir/features/sync-agent/presentation/pages/sync_agent_page.dart::_ _requestHumanHelp(/* No info */) async"
+ ],
+ "https://t.me/": [
+  "elixir/features/telegram/telegram_link_service.dart::static _ fromJson(/* No info */)"
+ ],
+ "http://www.w3.org/2000/svg\\": [
+  "elixir/features/telegram/telegram_visuels.dart::_ build(/* No info */)",
+  "elixir/redesign/screens/langue/langue_screen.dart::_ build(/* No info */)",
+  "elixir/redesign/v38.dart::_ build(/* No info */)"
+ ],
+ "http://schemas.openxmlformats.org/package/2006/content-types\\": [
+  "elixir/redesign/chifa_tools/chifa_tools_kit.dart::static _ buildXlsx(/* No info */)"
+ ],
+ "http://schemas.openxmlformats.org/package/2006/relationships\\": [
+  "elixir/redesign/chifa_tools/chifa_tools_kit.dart::static _ buildXlsx(/* No info */)"
+ ],
+ "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\\": [
+  "elixir/redesign/chifa_tools/chifa_tools_kit.dart::static _ buildXlsx(/* No info */)"
+ ],
+ "http://schemas.openxmlformats.org/spreadsheetml/2006/main\\": [
+  "elixir/redesign/chifa_tools/chifa_tools_kit.dart::static _ buildXlsx(/* No info */)"
+ ],
+ "http://schemas.openxmlformats.org/officeDocument/2006/relationships\\": [
+  "elixir/redesign/chifa_tools/chifa_tools_kit.dart::static _ buildXlsx(/* No info */)"
+ ],
+ "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\\": [
+  "elixir/redesign/chifa_tools/chifa_tools_kit.dart::static _ buildXlsx(/* No info */)"
+ ],
+ "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\\": [
+  "elixir/redesign/chifa_tools/chifa_tools_kit.dart::static _ buildXlsx(/* No info */)"
+ ],
+ "https://play.google.com/store/apps/details\\": [
+  "elixir/redesign/partd/shell/app_notices.dart::static _ openStoreListing(/* No info */) async"
+ ],
+ "https://elixir-dz.com/download": [
+  "elixir/redesign/screens/status_screen.dart::[closure] void <anonymous closure>(dynamic)"
+ ],
+ "https://domain-service.elixir-dz.com/api/pharmacie/membres": [
+  "elixir/redesign/screens/members/members_api.dart::static _ _send(/* No info */) async"
+ ],
+ "https://wa.me/\\": [
+  "elixir/redesign/screens/orders/orders_common.dart::static _ sendOrderWhatsApp(/* No info */) async"
+ ],
+ "https://controlino.elixir-dz.com/api/notifications/receipt": [
+  "elixir/services/notification_receipts.dart::static _ _send(/* No info */) async"
+ ],
+ "https://domain-service.elixir-dz.com/xpert/validate": [
+  "elixir/services/xpert_service.dart::static _ validate(/* No info */) async"
+ ],
+ "https://www.facebook.com/profile.php\\": [
+  "elixir/shared/widgets/fb_follow_dialog.dart::static Future<void> openFacebookPage() async",
+  "elixir/shared/widgets/support_contact.dart::static Future<void> _load() async",
+  "elixir/shared/widgets/support_contact.dart::static _ openMessenger(/* No info */) async"
+ ]
+}
