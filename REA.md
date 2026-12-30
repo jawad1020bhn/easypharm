@@ -1,35 +1,35 @@
 # REA (Reverse Engineer Anything) in this repo
 
-REA is installed as a git submodule at `rea/` (source: https://github.com/morluto/rea)
-and built from source. It needs Node.js 24.24.0 (see `rea/.nvmrc`).
+Set up the same way as the `2017-decomp` repo: pinned in `package.json`, locked in
+`package-lock.json`, installed into the git-ignored `node_modules/`.
 
-## Setup (already done)
+- REA: `rea-agents` 7.1.0 (https://github.com/morluto/rea)
+- Node.js: 24.24.0 (pinned in `package.json`; REA needs 22.23.4+, 24.22.1+ or 26.12.1+)
+
+## Setup
 
 ```bash
-git submodule update --init --recursive rea
-cd rea && npm ci --include=dev && npm run build:cached
+bash rea-setup.sh     # npm ci, then a self-check that inspects /usr/bin/true
 ```
 
 ## Use
 
 ```bash
-# Use the Node 24 runtime if it is not the default `node`:
-export REA_NODE=/path/to/node-v24.24.0/bin/node
-./bin/rea doctor                 # readiness check
-./bin/rea capabilities           # list providers and capabilities
-./bin/rea --help                 # all commands
+./rea.sh doctor                     # readiness check
+./rea.sh inspect-artifact FILE --json
+./rea.sh --help                     # all commands
 ```
 
-Optional analysis engines (Ghidra, Hopper, IDA, Binary Ninja, JADX, Kuna) are not
-installed. Configure one via the environment variables listed by `./bin/rea doctor`.
+Native decompilers (Ghidra, Hopper, IDA, Binary Ninja, JADX, Kuna) are not installed.
+Configure one through the variables listed by `./rea.sh doctor`. The sandbox cannot
+download them, so deep decompilation needs a machine with open internet.
 
-To register REA with your coding agent (writes agent config files), run
-`node rea/scripts/rea.mjs setup` from outside this project and follow the prompts.
-See `rea/docs/getting-started/installation.md`.
+## Older checkout
+
+The `rea/` git submodule and `bin/rea` wrapper from the first install are still in the
+repo. The npm setup above is the one to use. Remove the submodule only after you confirm.
 
 ## Updating
 
-```bash
-git submodule update --remote rea
-cd rea && npm ci --include=dev && npm run build:cached
-```
+Change the version in `package.json`, then run `npm install --save-exact rea-agents@<version>`
+and `bash rea-setup.sh`.
