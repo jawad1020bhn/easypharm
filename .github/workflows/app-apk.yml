@@ -31,6 +31,9 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --org com.fectis --project-name pharma .
 
+      # flutter create may add a template test that references MyApp; drop it.
+      - run: rm -f test/widget_test.dart
+
       - run: flutter pub get
 
       - name: Unit tests (invoice parser, alerts, CSV)
