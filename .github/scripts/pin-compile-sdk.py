@@ -15,6 +15,12 @@ RULE = """subprojects {
         if (p.hasProperty('android')) {
             p.android.compileSdkVersion 36
         }
+        if (p.name == 'app') {
+            // R8 minification is off: a small V1 app does not need it, and the
+            // release build failed in :app:minifyReleaseWithR8.
+            p.android.buildTypes.release.minifyEnabled = false
+            p.android.buildTypes.release.shrinkResources = false
+        }
     }
 }
 """
