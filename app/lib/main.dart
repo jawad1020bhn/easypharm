@@ -9,17 +9,9 @@ import 'package:share_plus/share_plus.dart';
 import 'csv_io.dart';
 import 'db.dart';
 import 'invoice_parser.dart';
+import 'theme.dart';
 
 void main() => runApp(const PharmaApp());
-
-// Design tokens. One quiet seed colour, warm-neutral surfaces, generous spacing,
-// hairline borders instead of shadows.
-const _seed = Color(0xFF0F766E);
-const _canvas = Color(0xFFF7F7F5);
-const _ink = Color(0xFF111827);
-const _muted = Color(0xFF6B7280);
-const _hairline = Color(0xFFE7E7E3);
-const _radius = BorderRadius.all(Radius.circular(16));
 
 class PharmaApp extends StatelessWidget {
   const PharmaApp({super.key});
@@ -28,29 +20,14 @@ class PharmaApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'Pharmacie',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(seedColor: _seed),
-          scaffoldBackgroundColor: _canvas,
-          appBarTheme: const AppBarTheme(
-            backgroundColor: _canvas,
-            surfaceTintColor: Colors.transparent,
-            scrolledUnderElevation: 0,
-            elevation: 0,
-            centerTitle: false,
-            titleTextStyle: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.4,
-              color: _ink,
-            ),
-          ),
-        ),
+        theme: buildTheme(Brightness.light),
+        darkTheme: buildTheme(Brightness.dark),
+        themeMode: ThemeMode.system,
         home: const StockPage(),
       );
 }
 
-/// White surface with a hairline border. The only "card" in the app.
+/// Surface token: container colour with a hairline outline. The only card style.
 class _Surface extends StatelessWidget {
   const _Surface({required this.child, this.padding = const EdgeInsets.all(16)});
   final Widget child;
@@ -61,9 +38,9 @@ class _Surface extends StatelessWidget {
         width: double.infinity,
         padding: padding,
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: _radius,
-          border: Border.all(color: _hairline),
+          color: context.colors.surfaceContainerLowest,
+          borderRadius: AppRadius.card,
+          border: Border.all(color: context.colors.outlineVariant),
         ),
         child: child,
       );
@@ -76,18 +53,27 @@ class _AlertPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = expired ? const Color(0xFF9F1239) : const Color(0xFF92400E);
-    final bg = expired ? const Color(0xFFFFE4E6) : const Color(0xFFFEF3C7);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
-      child: Text(
-        text,
-        style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
+    final a = context.alerts;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: expired ? a.dangerBg : a.warningBg,
+        borderRadius: AppRadius.pill,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Text(
+          text,
+          style: context.type.labelMedium?.copyWith(
+            color: expired ? a.dangerFg : a.warningFg,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       ),
     );
   }
 }
+
+String _dash(String v) => v.isEmpty ? '—' : v;
 
 class StockPage extends StatefulWidget {
   const StockPage({super.key});
@@ -98,6 +84,7 @@ class StockPage extends StatefulWidget {
 class _StockPageState extends State<StockPage> {
   StockDb? _db;
   List<Map<String, Object?>> _rows = [];
+  bool _busy = false; // loading state: OCR or import in progress
 
   @override
   void initState() {
@@ -119,19 +106,30 @@ class _StockPageState extends State<StockPage> {
 
   Future<void> _scan() async {
     final photo = await ImagePicker().pickImage(source: ImageSource.camera);
-    if (photo == null) return;
-    final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
-    final text = await recognizer.processImage(InputImage.fromFilePath(photo.path));
-    await recognizer.close();
-    final parsed = parseInvoiceText(text.text);
-    if (!mounted) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ReviewPage(lines: parsed.lines, unmatched: parsed.unmatched, db: _db!),
-      ),
-    );
-    await _reload();
+    if (photo == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
+      final text = await recognizer.processImage(InputImage.fromFilePath(photo.path));
+      await recognizer.close();
+      final parsed = parseInvoiceText(text.text);
+      if (!mounted) return;
+      if (parsed.lines.isEmpty && parsed.unmatched.isEmpty) {
+        _toast('Aucun texte détecté. Reprenez la photo, bien éclairée et droite.');
+        return;
+      }
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ReviewPage(lines: parsed.lines, unmatched: parsed.unmatched, db: _db!),
+        ),
+      );
+      await _reload();
+    } catch (_) {
+      _toast('Lecture impossible. Réessayez.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _import() async {
@@ -139,10 +137,17 @@ class _StockPageState extends State<StockPage> {
         .pickFiles(type: FileType.custom, allowedExtensions: ['csv']);
     final path = picked?.files.single.path;
     if (path == null) return;
-    final result = importLinesCsv(await File(path).readAsString());
-    await _db!.addLines(result.lines);
-    await _reload();
-    _toast('${result.lines.length} importé(s) · ${result.rejected.length} rejeté(s)');
+    setState(() => _busy = true);
+    try {
+      final result = importLinesCsv(await File(path).readAsString());
+      await _db!.addLines(result.lines);
+      await _reload();
+      _toast('${result.lines.length} importé(s) · ${result.rejected.length} rejeté(s)');
+    } catch (_) {
+      _toast('Fichier CSV illisible.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _export() async {
@@ -161,13 +166,20 @@ class _StockPageState extends State<StockPage> {
   Widget build(BuildContext context) {
     final today = DateTime.now();
     final alerts = _rows.where((r) => alertFor(r, today) != null).length;
+    final cs = context.colors;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Stock'),
+        bottom: _busy
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(2),
+                child: LinearProgressIndicator(minHeight: 2),
+              )
+            : null,
         actions: [
           IconButton(
             tooltip: 'Importer CSV',
-            onPressed: _import,
+            onPressed: _busy ? null : _import,
             icon: const Icon(Icons.file_upload_outlined),
           ),
           IconButton(
@@ -198,28 +210,39 @@ class _StockPageState extends State<StockPage> {
                       key: ValueKey(r['id']),
                       direction: DismissDirection.endToStart,
                       onDismissed: (_) => _delete(r),
-                      background: Container(
-                        alignment: Alignment.centerRight,
-                        padding: const EdgeInsets.only(right: 24),
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFFFE4E6),
-                          borderRadius: _radius,
+                      background: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.alerts.dangerBg,
+                          borderRadius: AppRadius.card,
                         ),
-                        child: const Icon(Icons.delete_outline, color: Color(0xFF9F1239)),
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 24),
+                            child: Icon(Icons.delete_outline, color: context.alerts.dangerFg),
+                          ),
+                        ),
                       ),
-                      child: _StockTile(row: r, today: today),
+                      child: _StockTile(
+                        row: r,
+                        today: today,
+                        onDelete: () => _delete(r),
+                      ),
                     ),
                   ),
               ],
             ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _scan,
+        onPressed: _busy ? null : _scan,
         elevation: 0,
         highlightElevation: 0,
-        backgroundColor: _ink,
-        foregroundColor: Colors.white,
         icon: const Icon(Icons.document_scanner_outlined),
-        label: const Text('Scanner une facture', style: TextStyle(fontWeight: FontWeight.w600)),
+        label: Text(
+          _busy ? 'Lecture…' : 'Scanner une facture',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        backgroundColor: cs.primary,
+        foregroundColor: cs.onPrimary,
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
     );
@@ -238,31 +261,32 @@ class _Stat extends StatelessWidget {
         children: [
           Text(
             value,
-            style: TextStyle(
-              fontSize: 28,
+            style: context.type.headlineMedium?.copyWith(
               fontWeight: FontWeight.w600,
-              letterSpacing: -0.5,
-              color: highlight ? const Color(0xFFB45309) : _ink,
+              color: highlight ? context.alerts.warningFg : context.colors.onSurface,
             ),
           ),
-          Text(label, style: const TextStyle(fontSize: 13, color: _muted)),
+          Text(
+            label,
+            style: context.type.labelMedium?.copyWith(color: context.colors.onSurfaceVariant),
+          ),
         ],
       );
 }
 
 class _StockTile extends StatelessWidget {
-  const _StockTile({required this.row, required this.today});
+  const _StockTile({required this.row, required this.today, required this.onDelete});
   final Map<String, Object?> row;
   final DateTime today;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     final alert = alertFor(row, today);
-    final lot = '${row['lot']}';
-    final expiry = '${row['expiry']}';
+    final muted = context.type.bodySmall?.copyWith(color: context.colors.onSurfaceVariant);
     return _Surface(
+      padding: const EdgeInsets.only(left: 16, right: 4, top: 12, bottom: 12),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             child: Column(
@@ -272,29 +296,27 @@ class _StockTile extends StatelessWidget {
                   '${row['name']}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _ink),
+                  style: context.type.titleMedium?.copyWith(fontWeight: FontWeight.w600),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 Text(
-                  'Lot ${lot.isEmpty ? '—' : lot}  ·  Péremption ${expiry.isEmpty ? '—' : expiry}',
-                  style: const TextStyle(fontSize: 13, color: _muted),
+                  'Lot ${_dash('${row['lot']}')}  ·  Péremption ${_dash('${row['expiry']}')}',
+                  style: muted,
                 ),
                 if (alert != null) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   _AlertPill(alert, expired: alert == 'périmé'),
                 ],
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          Column(
-            children: [
-              Text(
-                '${row['qty']}',
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: _ink),
-              ),
-              const Text('unités', style: TextStyle(fontSize: 11, color: _muted)),
-            ],
+          const SizedBox(width: 8),
+          Text('${row['qty']}', style: context.type.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Supprimer',
+            onPressed: onDelete,
+            icon: Icon(Icons.delete_outline, color: context.colors.onSurfaceVariant),
           ),
         ],
       ),
@@ -311,18 +333,16 @@ class _EmptyState extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 40),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: const [
-              Icon(Icons.inventory_2_outlined, size: 48, color: _muted),
-              SizedBox(height: 16),
-              Text(
-                'Aucun produit',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: _ink),
-              ),
-              SizedBox(height: 6),
+            children: [
+              Icon(Icons.inventory_2_outlined, size: 48, color: context.colors.onSurfaceVariant),
+              const SizedBox(height: 16),
+              Text('Aucun produit',
+                  style: context.type.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
               Text(
                 'Scannez une facture ou importez un fichier CSV pour commencer.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, height: 1.4, color: _muted),
+                style: context.type.bodyMedium?.copyWith(color: context.colors.onSurfaceVariant),
               ),
             ],
           ),
@@ -347,10 +367,8 @@ class _ReviewPageState extends State<ReviewPage> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      backgroundColor: context.colors.surfaceContainerLowest,
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.sheet),
       builder: (_) => _EditSheet(line: _lines[i]),
     );
     if (updated != null) setState(() => _lines[i] = updated);
@@ -364,6 +382,7 @@ class _ReviewPageState extends State<ReviewPage> {
   @override
   Widget build(BuildContext context) {
     final count = _lines.length;
+    final muted = context.type.bodySmall?.copyWith(color: context.colors.onSurfaceVariant);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Vérifier'),
@@ -371,8 +390,7 @@ class _ReviewPageState extends State<ReviewPage> {
           Center(
             child: Padding(
               padding: const EdgeInsets.only(right: 16),
-              child: Text('$count ligne${count > 1 ? 's' : ''}',
-                  style: const TextStyle(color: _muted, fontSize: 13)),
+              child: Text('$count ligne${count > 1 ? 's' : ''}', style: muted),
             ),
           ),
         ],
@@ -382,24 +400,20 @@ class _ReviewPageState extends State<ReviewPage> {
         children: [
           if (widget.unmatched.isNotEmpty) ...[
             _Surface(
-              padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     '${widget.unmatched.length} ligne(s) non reconnues',
-                    style: const TextStyle(fontWeight: FontWeight.w600, color: _ink),
+                    style: context.type.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                    'Non ajoutées au stock. Vérifiez la facture.',
-                    style: TextStyle(fontSize: 13, color: _muted),
-                  ),
+                  Text('Non ajoutées au stock. Vérifiez la facture.', style: muted),
                   const SizedBox(height: 10),
                   for (final u in widget.unmatched)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(u, style: const TextStyle(fontSize: 12, color: _muted)),
+                      child: Text(u, style: muted),
                     ),
                 ],
               ),
@@ -410,9 +424,10 @@ class _ReviewPageState extends State<ReviewPage> {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: InkWell(
-                borderRadius: _radius,
+                borderRadius: AppRadius.card,
                 onTap: () => _edit(i),
                 child: _Surface(
+                  padding: const EdgeInsets.only(left: 16, right: 4, top: 12, bottom: 12),
                   child: Row(
                     children: [
                       Expanded(
@@ -423,24 +438,22 @@ class _ReviewPageState extends State<ReviewPage> {
                               _lines[i].name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _ink),
+                              style: context.type.titleMedium?.copyWith(fontWeight: FontWeight.w600),
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 2),
                             Text(
-                              'Lot ${_lines[i].lot.isEmpty ? '—' : _lines[i].lot}  ·  '
-                              'Péremption ${_lines[i].expiry.isEmpty ? '—' : _lines[i].expiry}',
-                              style: const TextStyle(fontSize: 13, color: _muted),
+                              'Lot ${_dash(_lines[i].lot)}  ·  Péremption ${_dash(_lines[i].expiry)}',
+                              style: muted,
                             ),
                           ],
                         ),
                       ),
                       Text('${_lines[i].qty}',
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: _ink)),
+                          style: context.type.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
                       IconButton(
                         tooltip: 'Retirer',
-                        visualDensity: VisualDensity.compact,
                         onPressed: () => setState(() => _lines.removeAt(i)),
-                        icon: const Icon(Icons.close, size: 20, color: _muted),
+                        icon: Icon(Icons.close, color: context.colors.onSurfaceVariant),
                       ),
                     ],
                   ),
@@ -455,9 +468,8 @@ class _ReviewPageState extends State<ReviewPage> {
           child: FilledButton(
             onPressed: _lines.isEmpty ? null : _save,
             style: FilledButton.styleFrom(
-              backgroundColor: _ink,
               minimumSize: const Size.fromHeight(54),
-              shape: const RoundedRectangleBorder(borderRadius: _radius),
+              shape: const RoundedRectangleBorder(borderRadius: AppRadius.card),
             ),
             child: Text(
               'Enregistrer $count ligne${count > 1 ? 's' : ''} dans le stock',
@@ -523,8 +535,8 @@ class _EditSheetState extends State<_EditSheet> {
     InputDecoration deco(String label) => InputDecoration(
           labelText: label,
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: _hairline),
+            borderRadius: AppRadius.field,
+            borderSide: BorderSide(color: context.colors.outlineVariant),
           ),
         );
     return Padding(
@@ -533,8 +545,8 @@ class _EditSheetState extends State<_EditSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Modifier la ligne',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: _ink)),
+          Text('Modifier la ligne',
+              style: context.type.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
           const SizedBox(height: 20),
           TextField(controller: _name, decoration: deco('Produit')),
           const SizedBox(height: 12),
@@ -553,15 +565,14 @@ class _EditSheetState extends State<_EditSheet> {
           TextField(controller: _expiry, decoration: deco('Péremption (MM/AAAA)')),
           if (_error != null) ...[
             const SizedBox(height: 12),
-            Text(_error!, style: const TextStyle(color: Color(0xFF9F1239), fontSize: 13)),
+            Text(_error!, style: context.type.bodyMedium?.copyWith(color: context.colors.error)),
           ],
           const SizedBox(height: 20),
           FilledButton(
             onPressed: _submit,
             style: FilledButton.styleFrom(
-              backgroundColor: _ink,
               minimumSize: const Size.fromHeight(52),
-              shape: const RoundedRectangleBorder(borderRadius: _radius),
+              shape: const RoundedRectangleBorder(borderRadius: AppRadius.card),
             ),
             child: const Text('Enregistrer', style: TextStyle(fontWeight: FontWeight.w600)),
           ),
