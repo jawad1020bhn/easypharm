@@ -39,8 +39,22 @@ jobs:
       - name: Unit tests (invoice parser, alerts, CSV)
         run: flutter test
 
+      # Static analysis first: Dart compile errors in files the tests do not import
+      # show up here with file and line numbers.
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos 2>&1 | tee analyze.log
+
+      # Full output is saved as an artifact (step logs are not always downloadable).
       - name: Build release APK
-        run: flutter build apk --release
+        run: flutter build apk --release -v > build.log 2>&1
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: app/*.log
+          if-no-files-found: ignore
 
       - name: Check package id
         run: |
