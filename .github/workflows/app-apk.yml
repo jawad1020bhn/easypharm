@@ -91,8 +91,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          echo "token permissions on repo:"
+          gh api "repos/$GITHUB_REPOSITORY" --jq '.permissions' 2>&1 | sed 's/^/::notice::/' || true
+          set +e
           gh release create "$GITHUB_REF_NAME" \
             app/build/app/outputs/flutter-apk/app-release.apk \
             --title "Pharmacie $GITHUB_REF_NAME" \
             --prerelease \
-            --notes "Pharmacie (com.fectis.pharma): scan invoices, local stock, expiry alerts, CSV import/export. Free, offline, no account. APK is debug-signed (pre-release)."
+            --notes "Pharmacie (com.fectis.pharma): scan invoices, local stock, expiry alerts, CSV import/export. Free, offline, no account. APK is debug-signed (pre-release)." > release.out 2>&1
+          rc=$?
+          sed 's/^/::error::/' release.out
+          exit $rc
