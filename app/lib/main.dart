@@ -12,14 +12,81 @@ import 'invoice_parser.dart';
 
 void main() => runApp(const PharmaApp());
 
+// Design tokens. One quiet seed colour, warm-neutral surfaces, generous spacing,
+// hairline borders instead of shadows.
+const _seed = Color(0xFF0F766E);
+const _canvas = Color(0xFFF7F7F5);
+const _ink = Color(0xFF111827);
+const _muted = Color(0xFF6B7280);
+const _hairline = Color(0xFFE7E7E3);
+const _radius = BorderRadius.all(Radius.circular(16));
+
 class PharmaApp extends StatelessWidget {
   const PharmaApp({super.key});
+
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'Pharmacie',
-        theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          useMaterial3: true,
+          colorScheme: ColorScheme.fromSeed(seedColor: _seed),
+          scaffoldBackgroundColor: _canvas,
+          appBarTheme: const AppBarTheme(
+            backgroundColor: _canvas,
+            surfaceTintColor: Colors.transparent,
+            scrolledUnderElevation: 0,
+            elevation: 0,
+            centerTitle: false,
+            titleTextStyle: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.4,
+              color: _ink,
+            ),
+          ),
+        ),
         home: const StockPage(),
       );
+}
+
+/// White surface with a hairline border. The only "card" in the app.
+class _Surface extends StatelessWidget {
+  const _Surface({required this.child, this.padding = const EdgeInsets.all(16)});
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: _radius,
+          border: Border.all(color: _hairline),
+        ),
+        child: child,
+      );
+}
+
+class _AlertPill extends StatelessWidget {
+  const _AlertPill(this.text, {required this.expired});
+  final String text;
+  final bool expired;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = expired ? const Color(0xFF9F1239) : const Color(0xFF92400E);
+    final bg = expired ? const Color(0xFFFFE4E6) : const Color(0xFFFEF3C7);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
+      child: Text(
+        text,
+        style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
 }
 
 class StockPage extends StatefulWidget {
@@ -46,8 +113,9 @@ class _StockPageState extends State<StockPage> {
     if (mounted) setState(() => _rows = rows);
   }
 
-  void _toast(String msg) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  void _toast(String msg) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating));
 
   Future<void> _scan() async {
     final photo = await ImagePicker().pickImage(source: ImageSource.camera);
@@ -74,7 +142,7 @@ class _StockPageState extends State<StockPage> {
     final result = importLinesCsv(await File(path).readAsString());
     await _db!.addLines(result.lines);
     await _reload();
-    _toast('${result.lines.length} lignes importées, ${result.rejected.length} rejetées');
+    _toast('${result.lines.length} importé(s) · ${result.rejected.length} rejeté(s)');
   }
 
   Future<void> _export() async {
@@ -82,48 +150,184 @@ class _StockPageState extends State<StockPage> {
     await Share.shareXFiles([XFile(path)], subject: 'stock.csv');
   }
 
+  Future<void> _delete(Map<String, Object?> row) async {
+    final id = row['id'] as int;
+    setState(() => _rows.removeWhere((r) => r['id'] == id));
+    await _db!.delete(id);
+    _toast('Produit supprimé');
+  }
+
   @override
   Widget build(BuildContext context) {
     final today = DateTime.now();
+    final alerts = _rows.where((r) => alertFor(r, today) != null).length;
     return Scaffold(
-      appBar: AppBar(title: const Text('Stock')),
+      appBar: AppBar(
+        title: const Text('Stock'),
+        actions: [
+          IconButton(
+            tooltip: 'Importer CSV',
+            onPressed: _import,
+            icon: const Icon(Icons.file_upload_outlined),
+          ),
+          IconButton(
+            tooltip: 'Exporter',
+            onPressed: _rows.isEmpty ? null : _export,
+            icon: const Icon(Icons.ios_share_outlined),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
       body: _rows.isEmpty
-          ? const Center(child: Text('Aucun stock. Scannez une facture ou importez un CSV.'))
-          : ListView.builder(
-              itemCount: _rows.length,
-              itemBuilder: (_, i) {
-                final r = _rows[i];
-                final alert = alertFor(r, today);
-                return ListTile(
-                  title: Text('${r['name']}'),
-                  subtitle: Text('qté ${r['qty']}  lot ${r['lot']}  exp ${r['expiry']}'),
-                  trailing: alert == null
-                      ? null
-                      : Chip(
-                          label: Text(alert),
-                          backgroundColor: Colors.orange.shade100,
+          ? const _EmptyState()
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  child: Row(children: [
+                    _Stat(value: '${_rows.length}', label: 'produits'),
+                    const SizedBox(width: 32),
+                    _Stat(value: '$alerts', label: 'alertes', highlight: alerts > 0),
+                  ]),
+                ),
+                for (final r in _rows)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Dismissible(
+                      key: ValueKey(r['id']),
+                      direction: DismissDirection.endToStart,
+                      onDismissed: (_) => _delete(r),
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 24),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFFFE4E6),
+                          borderRadius: _radius,
                         ),
-                  onLongPress: () async {
-                    await _db!.delete(r['id'] as int);
-                    await _reload();
-                  },
-                );
-              },
+                        child: const Icon(Icons.delete_outline, color: Color(0xFF9F1239)),
+                      ),
+                      child: _StockTile(row: r, today: today),
+                    ),
+                  ),
+              ],
             ),
-      bottomNavigationBar: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Wrap(
-          alignment: WrapAlignment.spaceEvenly,
-          spacing: 8,
-          children: [
-            FilledButton.icon(onPressed: _scan, icon: const Icon(Icons.camera_alt), label: const Text('Scanner')),
-            OutlinedButton.icon(onPressed: _import, icon: const Icon(Icons.file_open), label: const Text('Importer CSV')),
-            OutlinedButton.icon(onPressed: _rows.isEmpty ? null : _export, icon: const Icon(Icons.ios_share), label: const Text('Exporter')),
-          ],
-        ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _scan,
+        elevation: 0,
+        highlightElevation: 0,
+        backgroundColor: _ink,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.document_scanner_outlined),
+        label: const Text('Scanner une facture', style: TextStyle(fontWeight: FontWeight.w600)),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.value, required this.label, this.highlight = false});
+  final String value;
+  final String label;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.5,
+              color: highlight ? const Color(0xFFB45309) : _ink,
+            ),
+          ),
+          Text(label, style: const TextStyle(fontSize: 13, color: _muted)),
+        ],
+      );
+}
+
+class _StockTile extends StatelessWidget {
+  const _StockTile({required this.row, required this.today});
+  final Map<String, Object?> row;
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context) {
+    final alert = alertFor(row, today);
+    final lot = '${row['lot']}';
+    final expiry = '${row['expiry']}';
+    return _Surface(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${row['name']}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _ink),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Lot ${lot.isEmpty ? '—' : lot}  ·  Péremption ${expiry.isEmpty ? '—' : expiry}',
+                  style: const TextStyle(fontSize: 13, color: _muted),
+                ),
+                if (alert != null) ...[
+                  const SizedBox(height: 10),
+                  _AlertPill(alert, expired: alert == 'périmé'),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Column(
+            children: [
+              Text(
+                '${row['qty']}',
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: _ink),
+              ),
+              const Text('unités', style: TextStyle(fontSize: 11, color: _muted)),
+            ],
+          ),
+        ],
       ),
     );
   }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState();
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 40),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: const [
+              Icon(Icons.inventory_2_outlined, size: 48, color: _muted),
+              SizedBox(height: 16),
+              Text(
+                'Aucun produit',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: _ink),
+              ),
+              SizedBox(height: 6),
+              Text(
+                'Scannez une facture ou importez un fichier CSV pour commencer.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, height: 1.4, color: _muted),
+              ),
+            ],
+          ),
+        ),
+      );
 }
 
 class ReviewPage extends StatefulWidget {
@@ -139,40 +343,17 @@ class _ReviewPageState extends State<ReviewPage> {
   late final List<InvoiceLine> _lines = List.of(widget.lines);
 
   Future<void> _edit(int i) async {
-    final l = _lines[i];
-    final name = TextEditingController(text: l.name);
-    final qty = TextEditingController(text: '${l.qty}');
-    final lot = TextEditingController(text: l.lot);
-    final expiry = TextEditingController(text: l.expiry);
-    final ok = await showDialog<bool>(
+    final updated = await showModalBottomSheet<InvoiceLine>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Modifier la ligne'),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: name, decoration: const InputDecoration(labelText: 'Produit')),
-            TextField(controller: qty, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantité')),
-            TextField(controller: lot, decoration: const InputDecoration(labelText: 'Lot')),
-            TextField(controller: expiry, decoration: const InputDecoration(labelText: 'Péremption (MM/AAAA)')),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('OK')),
-        ],
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
+      builder: (_) => _EditSheet(line: _lines[i]),
     );
-    final newQty = int.tryParse(qty.text);
-    if (ok == true && newQty != null && newQty > 0 && name.text.trim().isNotEmpty) {
-      setState(() => _lines[i] = InvoiceLine(
-            name: name.text.trim(),
-            qty: newQty,
-            unitPrice: l.unitPrice,
-            lot: lot.text.trim(),
-            expiry: expiry.text.trim(),
-            raw: l.raw,
-          ));
-    }
+    if (updated != null) setState(() => _lines[i] = updated);
   }
 
   Future<void> _save() async {
@@ -181,34 +362,211 @@ class _ReviewPageState extends State<ReviewPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text('Vérifier (${_lines.length})')),
-        body: ListView(children: [
-          if (widget.unmatched.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(
-                '${widget.unmatched.length} ligne(s) non reconnues, à saisir à la main :\n'
-                '${widget.unmatched.join('\n')}',
+  Widget build(BuildContext context) {
+    final count = _lines.length;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Vérifier'),
+        actions: [
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Text('$count ligne${count > 1 ? 's' : ''}',
+                  style: const TextStyle(color: _muted, fontSize: 13)),
+            ),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
+        children: [
+          if (widget.unmatched.isNotEmpty) ...[
+            _Surface(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${widget.unmatched.length} ligne(s) non reconnues',
+                    style: const TextStyle(fontWeight: FontWeight.w600, color: _ink),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Non ajoutées au stock. Vérifiez la facture.',
+                    style: TextStyle(fontSize: 13, color: _muted),
+                  ),
+                  const SizedBox(height: 10),
+                  for (final u in widget.unmatched)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(u, style: const TextStyle(fontSize: 12, color: _muted)),
+                    ),
+                ],
               ),
             ),
+            const SizedBox(height: 20),
+          ],
           for (var i = 0; i < _lines.length; i++)
-            ListTile(
-              title: Text(_lines[i].name),
-              subtitle: Text('qté ${_lines[i].qty}  lot ${_lines[i].lot.isEmpty ? '-' : _lines[i].lot}  exp ${_lines[i].expiry.isEmpty ? '-' : _lines[i].expiry}'),
-              onTap: () => _edit(i),
-              trailing: IconButton(
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () => setState(() => _lines.removeAt(i)),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: InkWell(
+                borderRadius: _radius,
+                onTap: () => _edit(i),
+                child: _Surface(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _lines[i].name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _ink),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Lot ${_lines[i].lot.isEmpty ? '—' : _lines[i].lot}  ·  '
+                              'Péremption ${_lines[i].expiry.isEmpty ? '—' : _lines[i].expiry}',
+                              style: const TextStyle(fontSize: 13, color: _muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text('${_lines[i].qty}',
+                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: _ink)),
+                      IconButton(
+                        tooltip: 'Retirer',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _lines.removeAt(i)),
+                        icon: const Icon(Icons.close, size: 20, color: _muted),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-        ]),
-        bottomNavigationBar: Padding(
-          padding: const EdgeInsets.all(8),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
           child: FilledButton(
             onPressed: _lines.isEmpty ? null : _save,
-            child: const Text('Enregistrer dans le stock'),
+            style: FilledButton.styleFrom(
+              backgroundColor: _ink,
+              minimumSize: const Size.fromHeight(54),
+              shape: const RoundedRectangleBorder(borderRadius: _radius),
+            ),
+            child: Text(
+              'Enregistrer $count ligne${count > 1 ? 's' : ''} dans le stock',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
         ),
-      );
+      ),
+    );
+  }
+}
+
+/// Edit one line. Returns the new line, or null when dismissed.
+class _EditSheet extends StatefulWidget {
+  const _EditSheet({required this.line});
+  final InvoiceLine line;
+  @override
+  State<_EditSheet> createState() => _EditSheetState();
+}
+
+class _EditSheetState extends State<_EditSheet> {
+  late final _name = TextEditingController(text: widget.line.name);
+  late final _qty = TextEditingController(text: '${widget.line.qty}');
+  late final _lot = TextEditingController(text: widget.line.lot);
+  late final _expiry = TextEditingController(text: widget.line.expiry);
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _qty.dispose();
+    _lot.dispose();
+    _expiry.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final qty = int.tryParse(_qty.text.trim());
+    if (_name.text.trim().isEmpty) {
+      setState(() => _error = 'Le nom du produit est requis.');
+      return;
+    }
+    if (qty == null || qty <= 0) {
+      setState(() => _error = 'La quantité doit être un nombre positif.');
+      return;
+    }
+    Navigator.pop(
+      context,
+      InvoiceLine(
+        name: _name.text.trim(),
+        qty: qty,
+        unitPrice: widget.line.unitPrice,
+        lot: _lot.text.trim(),
+        expiry: _expiry.text.trim(),
+        raw: widget.line.raw,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    InputDecoration deco(String label) => InputDecoration(
+          labelText: label,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: _hairline),
+          ),
+        );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(24, 0, 24, 24 + bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Modifier la ligne',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: _ink)),
+          const SizedBox(height: 20),
+          TextField(controller: _name, decoration: deco('Produit')),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _qty,
+                keyboardType: TextInputType.number,
+                decoration: deco('Quantité'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: TextField(controller: _lot, decoration: deco('Lot'))),
+          ]),
+          const SizedBox(height: 12),
+          TextField(controller: _expiry, decoration: deco('Péremption (MM/AAAA)')),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(_error!, style: const TextStyle(color: Color(0xFF9F1239), fontSize: 13)),
+          ],
+          const SizedBox(height: 20),
+          FilledButton(
+            onPressed: _submit,
+            style: FilledButton.styleFrom(
+              backgroundColor: _ink,
+              minimumSize: const Size.fromHeight(52),
+              shape: const RoundedRectangleBorder(borderRadius: _radius),
+            ),
+            child: const Text('Enregistrer', style: TextStyle(fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
 }
