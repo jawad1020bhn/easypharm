@@ -7,11 +7,12 @@ import pathlib
 import sys
 
 KTS = """subprojects {
-    afterEvaluate(org.gradle.api.Action<org.gradle.api.Project> {
-        if (it.hasProperty("android")) {
-            (it.extensions.getByName("android") as com.android.build.gradle.BaseExtension).compileSdkVersion(36)
+    val pinSdk = org.gradle.api.Action<org.gradle.api.Project> { p ->
+        if (p.hasProperty("android")) {
+            (p.extensions.getByName("android") as com.android.build.gradle.BaseExtension).compileSdkVersion(36)
         }
-    })
+    }
+    afterEvaluate(pinSdk)
 }
 """
 
