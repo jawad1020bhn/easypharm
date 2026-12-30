@@ -34,6 +34,10 @@ jobs:
       # flutter create may add a template test that references MyApp; drop it.
       - run: rm -f test/widget_test.dart
 
+      # Plugins need compileSdk 36 (AAR metadata check); see the script header.
+      - name: Pin compileSdk 36
+        run: python3 ../.github/scripts/pin-compile-sdk.py
+
       - run: flutter pub get
 
       - name: Unit tests (invoice parser, alerts, CSV)
