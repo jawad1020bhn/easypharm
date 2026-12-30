@@ -6,7 +6,12 @@ on:
       - 'app/**'
       - '.github/workflows/app-apk.yml'
       - '.github/scripts/**'
+    tags:
+      - 'v*'
   workflow_dispatch:
+
+permissions:
+  contents: write  # needed to publish the release from a tag
 
 jobs:
   build:
@@ -78,3 +83,16 @@ jobs:
         with:
           name: pharmacie-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
+
+      # A tag push (v*) publishes the APK as a GitHub release. It is marked
+      # pre-release because the APK is debug-signed until a release keystore exists.
+      - name: Publish release from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            app/build/app/outputs/flutter-apk/app-release.apk \
+            --title "Pharmacie $GITHUB_REF_NAME" \
+            --prerelease \
+            --notes "Pharmacie (com.fectis.pharma): scan invoices, local stock, expiry alerts, CSV import/export. Free, offline, no account. APK is debug-signed (pre-release)."
