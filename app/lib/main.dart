@@ -27,25 +27,48 @@ class PharmaApp extends StatelessWidget {
       );
 }
 
-/// Surface token: container colour with a hairline outline. The only card style.
+/// Tonal surface. Depth comes from the container ramp, not from outlines.
 class _Surface extends StatelessWidget {
-  const _Surface({required this.child, this.padding = const EdgeInsets.all(16)});
+  const _Surface({
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.color,
+    this.radius = AppRadius.card,
+  });
   final Widget child;
   final EdgeInsetsGeometry padding;
+  final Color? color;
+  final BorderRadius radius;
 
   @override
   Widget build(BuildContext context) => Container(
         width: double.infinity,
         padding: padding,
         decoration: BoxDecoration(
-          color: context.colors.surfaceContainerLowest,
-          borderRadius: AppRadius.card,
-          border: Border.all(color: context.colors.outlineVariant),
+          color: color ?? context.colors.surfaceContainer,
+          borderRadius: radius,
         ),
         child: child,
       );
 }
 
+/// Small uppercase label that names a section.
+class _Eyebrow extends StatelessWidget {
+  const _Eyebrow(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text.toUpperCase(),
+        style: context.type.labelSmall?.copyWith(
+          letterSpacing: 0.8,
+          fontWeight: FontWeight.w600,
+          color: context.colors.onSurfaceVariant,
+        ),
+      );
+}
+
+/// Status pill. Carries an icon as well as colour, so state is not colour-only.
 class _AlertPill extends StatelessWidget {
   const _AlertPill(this.text, {required this.expired});
   final String text;
@@ -54,6 +77,7 @@ class _AlertPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = context.alerts;
+    final fg = expired ? a.dangerFg : a.warningFg;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: expired ? a.dangerBg : a.warningBg,
@@ -61,19 +85,120 @@ class _AlertPill extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        child: Text(
-          text,
-          style: context.type.labelMedium?.copyWith(
-            color: expired ? a.dangerFg : a.warningFg,
-            fontWeight: FontWeight.w600,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(expired ? Icons.error_outline : Icons.schedule, size: 14, color: fg),
+            const SizedBox(width: 4),
+            Text(
+              text,
+              style: context.type.labelMedium?.copyWith(color: fg, fontWeight: FontWeight.w600),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
+/// Entrance for list items. Items settle in with a short cascade. Skipped when
+/// the user has turned off animations.
+class _Reveal extends StatelessWidget {
+  const _Reveal({required this.index, required this.child});
+  final int index;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.motionOff) return child;
+    final delay = AppMotion.staggerStep * index.clamp(0, 8);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: AppMotion.reveal + delay,
+      curve: AppMotion.curve,
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(offset: Offset(0, (1 - t) * 12), child: child),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Integer that counts up to its value. Shows the final value at once when
+/// animations are off.
+class _Counter extends StatelessWidget {
+  const _Counter({required this.value, this.style});
+  final int value;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<int>(
+        tween: IntTween(begin: 0, end: value),
+        duration: context.motionOff ? Duration.zero : AppMotion.count,
+        curve: AppMotion.curve,
+        builder: (context, v, _) => Text('$v', style: style),
+      );
+}
+
+/// Hero block: the one expressive moment on the stock screen.
+class _Hero extends StatelessWidget {
+  const _Hero({required this.total, required this.alerts, required this.expired});
+  final int total;
+  final int alerts;
+  final int expired;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colors;
+    return _Surface(
+      color: cs.surfaceContainerHigh,
+      radius: AppRadius.hero,
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _Eyebrow('Stock'),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: _Counter(
+                  value: total,
+                  style: context.type.displaySmall
+                      ?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -1)
+                      .tabular,
+                ),
+              ),
+              if (alerts > 0)
+                _AlertPill('$alerts à traiter', expired: expired > 0)
+              else
+                Text(
+                  'Aucune alerte',
+                  style: context.type.labelLarge?.copyWith(color: cs.onSurfaceVariant),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'produits référencés',
+            style: context.type.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 String _dash(String v) => v.isEmpty ? '—' : v;
+
+/// 2 = expired, 1 = needs attention, 0 = fine. Drives the sort order.
+int _urgency(Map<String, Object?> row, DateTime today) {
+  final a = alertFor(row, today);
+  if (a == null) return 0;
+  return a == 'périmé' ? 2 : 1;
+}
 
 class StockPage extends StatefulWidget {
   const StockPage({super.key});
@@ -165,8 +290,15 @@ class _StockPageState extends State<StockPage> {
   @override
   Widget build(BuildContext context) {
     final today = DateTime.now();
-    final alerts = _rows.where((r) => alertFor(r, today) != null).length;
+    // Most urgent first, so the screen answers "what needs me now" before anything else.
+    final sorted = [..._rows]..sort((a, b) {
+        final d = _urgency(b, today) - _urgency(a, today);
+        return d != 0 ? d : '${a['name']}'.compareTo('${b['name']}');
+      });
+    final alerts = sorted.where((r) => _urgency(r, today) > 0).length;
+    final expired = sorted.where((r) => _urgency(r, today) == 2).length;
     final cs = context.colors;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Stock'),
@@ -195,38 +327,44 @@ class _StockPageState extends State<StockPage> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 24),
-                  child: Row(children: [
-                    _Stat(value: '${_rows.length}', label: 'produits'),
-                    const SizedBox(width: 32),
-                    _Stat(value: '$alerts', label: 'alertes', highlight: alerts > 0),
-                  ]),
+                _Reveal(
+                  index: 0,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    child: _Hero(total: _rows.length, alerts: alerts, expired: expired),
+                  ),
                 ),
-                for (final r in _rows)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Dismissible(
-                      key: ValueKey(r['id']),
-                      direction: DismissDirection.endToStart,
-                      onDismissed: (_) => _delete(r),
-                      background: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: context.alerts.dangerBg,
-                          borderRadius: AppRadius.card,
-                        ),
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 24),
-                            child: Icon(Icons.delete_outline, color: context.alerts.dangerFg),
+                const Padding(
+                  padding: EdgeInsets.only(left: 4, bottom: 12),
+                  child: _Eyebrow('Par urgence'),
+                ),
+                for (var i = 0; i < sorted.length; i++)
+                  _Reveal(
+                    index: i + 1,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Dismissible(
+                        key: ValueKey(sorted[i]['id']),
+                        direction: DismissDirection.endToStart,
+                        onDismissed: (_) => _delete(sorted[i]),
+                        background: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: context.alerts.dangerBg,
+                            borderRadius: AppRadius.card,
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 24),
+                              child: Icon(Icons.delete_outline, color: context.alerts.dangerFg),
+                            ),
                           ),
                         ),
-                      ),
-                      child: _StockTile(
-                        row: r,
-                        today: today,
-                        onDelete: () => _delete(r),
+                        child: _StockTile(
+                          row: sorted[i],
+                          today: today,
+                          onDelete: () => _delete(sorted[i]),
+                        ),
                       ),
                     ),
                   ),
@@ -247,31 +385,6 @@ class _StockPageState extends State<StockPage> {
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
     );
   }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label, this.highlight = false});
-  final String value;
-  final String label;
-  final bool highlight;
-
-  @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            value,
-            style: context.type.headlineMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: highlight ? context.alerts.warningFg : context.colors.onSurface,
-            ),
-          ),
-          Text(
-            label,
-            style: context.type.labelMedium?.copyWith(color: context.colors.onSurfaceVariant),
-          ),
-        ],
-      );
 }
 
 class _StockTile extends StatelessWidget {
@@ -311,7 +424,10 @@ class _StockTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Text('${row['qty']}', style: context.type.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+          Text(
+            '${row['qty']}',
+            style: context.type.titleLarge?.copyWith(fontWeight: FontWeight.w600).tabular,
+          ),
           const SizedBox(width: 4),
           IconButton(
             tooltip: 'Supprimer',
@@ -367,7 +483,7 @@ class _ReviewPageState extends State<ReviewPage> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: context.colors.surfaceContainerLowest,
+      backgroundColor: context.colors.surfaceContainerLow,
       shape: const RoundedRectangleBorder(borderRadius: AppRadius.sheet),
       builder: (_) => _EditSheet(line: _lines[i]),
     );
@@ -449,7 +565,9 @@ class _ReviewPageState extends State<ReviewPage> {
                         ),
                       ),
                       Text('${_lines[i].qty}',
-                          style: context.type.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+                          style: context.type.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w600)
+                              .tabular),
                       IconButton(
                         tooltip: 'Retirer',
                         onPressed: () => setState(() => _lines.removeAt(i)),
