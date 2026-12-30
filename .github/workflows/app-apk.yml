@@ -1,0 +1,80 @@
+name: Build Pharmacie APK
+
+on:
+  push:
+    paths:
+      - 'app/**'
+      - '.github/workflows/app-apk.yml'
+      - '.github/scripts/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # The Android project is generated here (not committed), so the package id
+      # comes from the org and name below: com.fectis.pharma.
+      - name: Generate Android project
+        run: flutter create --platforms=android --org com.fectis --project-name pharma .
+
+      # flutter create may add a template test that references MyApp; drop it.
+      - run: rm -f test/widget_test.dart
+
+      # Plugins need compileSdk 36 (AAR metadata check); see the script header.
+      - name: Pin compileSdk 36
+        run: python3 ../.github/scripts/pin-compile-sdk.py
+
+      - run: flutter pub get
+
+      - name: Unit tests (invoice parser, alerts, CSV)
+        run: flutter test
+
+      # Static analysis first: Dart compile errors in files the tests do not import
+      # show up here with file and line numbers.
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos 2>&1 | tee analyze.log
+
+      # Full output is saved as an artifact (step logs are not always downloadable).
+      - name: Build release APK
+        run: flutter build apk --release -v > build.log 2>&1
+
+      # Surface the failing lines as annotations (readable through the REST API).
+      - name: Show build errors
+        if: failure()
+        run: |
+          grep -v -E 'Downloading|Resource missing|Caching|Skipping|Download |Download from' build.log \
+            | grep -n -A8 -E 'What went wrong|Execution failed|FAILURE|^e: |Could not|error:|Error:' \
+            | head -60 | cut -c1-400 | while IFS= read -r l; do echo "::error::${l}"; done
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: app/*.log
+          if-no-files-found: ignore
+
+      - name: Check package id
+        run: |
+          grep -q 'applicationId = "com.fectis.pharma"' android/app/build.gradle* \
+            || grep -q 'applicationId "com.fectis.pharma"' android/app/build.gradle*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pharmacie-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk

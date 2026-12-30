@@ -1,0 +1,9 @@
+{
+  "name": "easypharm-rea",
+  "private": true,
+  "description": "REA (reverse-engineering CLI, https://github.com/morluto/rea) for the Elixir/EasyPharm analysis. Setup: \"bash rea-setup.sh\". Then \"npx rea doctor\".",
+  "dependencies": {
+    "node": "24.24.0",
+    "rea-agents": "7.1.0"
+  }
+}

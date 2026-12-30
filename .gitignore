@@ -1,3 +1,6 @@
 
 # Local tooling bootstrapped by bin/rea
 /.tools/
+
+# REA runtime and packages (restored by rea-setup.sh / npm ci)
+node_modules/
