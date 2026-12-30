@@ -56,7 +56,7 @@ String? alertFor(Map<String, Object?> row, DateTime today) {
   final m = RegExp(r'^(\d{2})/(\d{4})$').firstMatch(expiry);
   if (m == null) return null;
   // last day of the expiry month
-  final end = DateTime(int.parse(m.group(2)!), int.parse(m.group(1))! + 1, 0);
+  final end = DateTime(int.parse(m.group(2)!), int.parse(m.group(1)!) + 1, 0);
   final days = end.difference(today).inDays;
   if (days < 0) return 'périmé';
   if (days <= expiringWithinDays) return 'expire dans $days jours';
