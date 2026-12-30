@@ -52,9 +52,9 @@ jobs:
       - name: Show build errors
         if: failure()
         run: |
-          grep -nE 'error|FAILURE|What went wrong|Exception|Could not|Execution failed' build.log | head -40 \
-            | while IFS= read -r l; do echo "::error::${l:0:900}"; done
-          echo '--- tail ---'; tail -60 build.log | cut -c1-400
+          grep -v -E 'Downloading|Resource missing|Caching|Skipping|Download |Download from' build.log \
+            | grep -n -A8 -E 'What went wrong|Execution failed|FAILURE|^e: |Could not|error:|Error:' \
+            | head -60 | cut -c1-400 | while IFS= read -r l; do echo "::error::${l}"; done
 
       - name: Upload build logs
         if: always()
