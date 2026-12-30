@@ -7,11 +7,11 @@ import pathlib
 import sys
 
 KTS = """subprojects {
-    afterEvaluate { p ->
-        if (p.hasProperty("android")) {
-            p.extensions.configure<com.android.build.gradle.BaseExtension> { compileSdkVersion(36) }
+    afterEvaluate(org.gradle.api.Action<org.gradle.api.Project> {
+        if (it.hasProperty("android")) {
+            (it.extensions.getByName("android") as com.android.build.gradle.BaseExtension).compileSdkVersion(36)
         }
-    }
+    })
 }
 """
 
